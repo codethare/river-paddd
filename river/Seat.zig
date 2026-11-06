@@ -912,7 +912,7 @@ fn injectGestureKey(seat: *Seat, keysym: xkb.Keysym) void {
     var buffer: [64]u8 = undefined;
     const len = keysym.getName(&buffer, buffer.len);
     log.debug("gesture key {d}({s}) is unbound, swallowed", .{
-        @intFromEnum(keysym),
+        @backingInt(keysym),
         buffer[0..@max(0, len)],
     });
 }

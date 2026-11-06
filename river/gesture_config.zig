@@ -242,7 +242,7 @@ pub fn parseLine(config: *Config, line: []const u8) ParseError!void {
             .right
         else
             return error.UnknownKey;
-        config.swipe[try fingerIndexFromChar(key[0])][@intFromEnum(direction)] = try parseTarget(value);
+        config.swipe[try fingerIndexFromChar(key[0])][@backingInt(direction)] = try parseTarget(value);
         return;
     }
 
@@ -260,7 +260,7 @@ pub fn parseLine(config: *Config, line: []const u8) ParseError!void {
             .out
         else
             return error.UnknownKey;
-        config.pinch[try fingerIndexFromChar(key[5])][@intFromEnum(direction)] = try parseTarget(value);
+        config.pinch[try fingerIndexFromChar(key[5])][@backingInt(direction)] = try parseTarget(value);
         return;
     }
 
@@ -321,24 +321,24 @@ test "gesture config remaps single entries" {
     try parseLine(&config, "pinch4in = none");
 
     try testing.expect(!config.enabled);
-    try testing.expectEqual(@as(?Target, .{ .key = .F5 }), config.swipe[0][@intFromEnum(Direction.up)]);
-    try testing.expectEqual(@as(?Target, .{ .button = 0x116 }), config.swipe[0][@intFromEnum(Direction.right)]);
-    try testing.expectEqual(@as(?Target, null), config.swipe[1][@intFromEnum(Direction.right)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F5 }), config.swipe[0][@backingInt(Direction.up)]);
+    try testing.expectEqual(@as(?Target, .{ .button = 0x116 }), config.swipe[0][@backingInt(Direction.right)]);
+    try testing.expectEqual(@as(?Target, null), config.swipe[1][@backingInt(Direction.right)]);
     try testing.expectEqual(@as(u32, 0x114), config.hold[0].?.button);
     try testing.expectEqual(xkb.Keysym.Return, config.hold[1].?.key);
     try testing.expectEqual(
         @as(?Target, .{ .key = .Escape }),
-        config.pinch[1][@intFromEnum(PinchDirection.out)],
+        config.pinch[1][@backingInt(PinchDirection.out)],
     );
     try testing.expectEqual(
         @as(?Target, .{ .button = 0x110 }),
-        config.pinch[0][@intFromEnum(PinchDirection.in)],
+        config.pinch[0][@backingInt(PinchDirection.in)],
     );
-    try testing.expectEqual(@as(?Target, null), config.pinch[1][@intFromEnum(PinchDirection.in)]);
+    try testing.expectEqual(@as(?Target, null), config.pinch[1][@backingInt(PinchDirection.in)]);
 
     // Untouched entries keep their defaults.
-    try testing.expectEqual(@as(?Target, .{ .key = .F2 }), config.swipe[0][@intFromEnum(Direction.down)]);
-    try testing.expectEqual(@as(?Target, .{ .key = .F5 }), config.swipe[1][@intFromEnum(Direction.up)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F2 }), config.swipe[0][@backingInt(Direction.down)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F5 }), config.swipe[1][@backingInt(Direction.up)]);
 }
 
 test "gesture config parses a whole file and skips bad lines" {
@@ -355,7 +355,7 @@ test "gesture config parses a whole file and skips bad lines" {
     );
 
     try testing.expect(!config.enabled);
-    try testing.expectEqual(@as(?Target, .{ .key = .F5 }), config.swipe[0][@intFromEnum(Direction.up)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F5 }), config.swipe[0][@backingInt(Direction.up)]);
     // The bad line is skipped, later lines still apply.
     try testing.expectEqual(@as(u32, 0x114), config.hold[1].?.button);
 }
@@ -385,14 +385,14 @@ test "reload re-reads the file that load resolved" {
     });
     reload(&config, io);
     try testing.expectEqual(@as(u31, 3), config.border_radius);
-    try testing.expectEqual(@as(?Target, .{ .key = .F13 }), config.swipe[0][@intFromEnum(Direction.up)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F13 }), config.swipe[0][@backingInt(Direction.up)]);
 
     // An edited file is picked up by the next reload, and entries it no longer
     // mentions keep the value the previous reload set.
     try tmp.dir.writeFile(io, .{ .sub_path = "gestures.conf", .data = "border_radius = 7\n" });
     reload(&config, io);
     try testing.expectEqual(@as(u31, 7), config.border_radius);
-    try testing.expectEqual(@as(?Target, .{ .key = .F13 }), config.swipe[0][@intFromEnum(Direction.up)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F13 }), config.swipe[0][@backingInt(Direction.up)]);
 }
 
 test "gesture config takes a border radius" {
@@ -430,7 +430,7 @@ test "gesture config rejects malformed lines without changing the defaults" {
     try testing.expectError(error.InvalidNumber, parseLine(&config, "drag_sensitivity = 0"));
 
     try testing.expect(config.enabled);
-    try testing.expectEqual(@as(?Target, .{ .key = .F1 }), config.swipe[0][@intFromEnum(Direction.up)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F1 }), config.swipe[0][@backingInt(Direction.up)]);
     try testing.expectEqual(@as(u32, 0x113), config.hold[0].?.button);
     try testing.expectEqual(@as(f64, 10), config.swipe_threshold);
     try testing.expectEqual(@as(f64, 0.05), config.pinch_threshold);

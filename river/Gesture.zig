@@ -168,7 +168,7 @@ pub const Gestures = struct {
 
         const fingers_index = GestureConfig.fingerIndex(fingers) orelse return .{};
         const direction = GestureConfig.resolveDirection(dx, dy, natural_scroll, self.config.swipe_threshold) orelse return .{};
-        const target = self.config.swipe[fingers_index][@intFromEnum(direction)] orelse return .{};
+        const target = self.config.swipe[fingers_index][@backingInt(direction)] orelse return .{};
         return .{ .action = targetAction(target) };
     }
 
@@ -260,7 +260,7 @@ pub const Gestures = struct {
             return .{};
 
         const fingers_index = GestureConfig.fingerIndex(fingers) orelse return .{};
-        const target = self.config.pinch[fingers_index][@intFromEnum(direction)] orelse return .{};
+        const target = self.config.pinch[fingers_index][@backingInt(direction)] orelse return .{};
         return .{ .action = targetAction(target) };
     }
 };
@@ -390,7 +390,7 @@ test "pinch maps to keys and unmapped pinches are consumed" {
 
 test "runtime config changes the mapping" {
     var config = GestureConfig.default_config;
-    config.swipe[0][@intFromEnum(GestureConfig.Direction.up)] = .{ .key = .F13 };
+    config.swipe[0][@backingInt(GestureConfig.Direction.up)] = .{ .key = .F13 };
     var gestures = Gestures.init(std.testing.allocator, &config);
     defer gestures.deinit();
 
@@ -408,8 +408,8 @@ test "runtime config changes the mapping" {
 
 test "a swipe or pinch can fire a mouse button" {
     var config = GestureConfig.default_config;
-    config.swipe[0][@intFromEnum(GestureConfig.Direction.left)] = .{ .button = 0x113 };
-    config.pinch[1][@intFromEnum(GestureConfig.PinchDirection.out)] = .{ .button = 0x114 };
+    config.swipe[0][@backingInt(GestureConfig.Direction.left)] = .{ .button = 0x113 };
+    config.pinch[1][@backingInt(GestureConfig.PinchDirection.out)] = .{ .button = 0x114 };
     var gestures = Gestures.init(std.testing.allocator, &config);
     defer gestures.deinit();
 
@@ -427,7 +427,7 @@ test "a swipe or pinch can fire a mouse button" {
     try std.testing.expect(gestures.swipeUpdate(device_a, 50, 0, 1).action == .none);
     try expectKey(gestures.swipeEnd(device_a, false, false), .F8);
 
-    config.swipe[0][@intFromEnum(GestureConfig.Direction.right)] = null;
+    config.swipe[0][@backingInt(GestureConfig.Direction.right)] = null;
     try std.testing.expect(gestures.swipeBegin(device_a, 3).action == .none);
     try std.testing.expect(gestures.swipeUpdate(device_a, 50, 0, 1).action == .none);
     try std.testing.expect(gestures.swipeEnd(device_a, false, false).action == .none);
