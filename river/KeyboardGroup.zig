@@ -19,6 +19,14 @@ const InputDevice = @import("InputDevice.zig");
 
 const log = std.log.scoped(.input);
 
+pub const Flags = packed struct {
+    /// If this is the group for a virtual keyboard. Virtual keyboards are always
+    /// in their own group of one.
+    virtual: bool,
+    /// If this is the group for a virtual keyboard created by the input method client.
+    input_method: bool,
+};
+
 const KeyConsumer = union(enum) {
     /// A null value indicates that the xkb_binding_v1 was destroyed or that
     /// a press event was already sent due to a press on a different keyboard.
@@ -59,9 +67,7 @@ seat: *Seat,
 /// Seat.keyboard_groups
 link: wl.list.Link,
 
-/// If this is the group for a virtual keyboard created by the input method client.
-input_method: bool,
-
+flags: Flags,
 config: Keyboard.Config,
 
 /// This is the keyboard that actually gets passed to wlr_seat functions for
@@ -81,12 +87,12 @@ builtin_pressed: std.AutoArrayHashMapUnmanaged(u32, BuiltinPress) = .empty,
 key: wl.Listener(*wlr.Keyboard.event.Key) = .init(handleKey),
 modifiers: wl.Listener(*wlr.Keyboard) = .init(handleModifiers),
 
-pub fn create(seat: *Seat, config: Keyboard.Config, input_method: bool) !*KeyboardGroup {
+pub fn create(seat: *Seat, config: Keyboard.Config, flags: Flags) !*KeyboardGroup {
     const group = try util.gpa.create(KeyboardGroup);
     errdefer util.gpa.destroy(group);
     group.* = .{
         .seat = seat,
-        .input_method = input_method,
+        .flags = flags,
         .config = config,
         .state = undefined,
         .builtin_state = xkb.State.new(config.keymap) orelse return error.OutOfMemory,
@@ -161,6 +167,7 @@ pub fn unref(group: *KeyboardGroup, to_release: []u32) void {
 }
 
 pub fn match(group: *const KeyboardGroup, config: *Keyboard.Config) bool {
+    if (group.flags.virtual) return false;
     const a = &group.config;
     const b = config;
     if (a.repeat_rate != b.repeat_rate) return false;
@@ -291,6 +298,16 @@ fn handleKey(listener: *wl.Listener(*wlr.Keyboard.event.Key), event: *wlr.Keyboa
         }
         // Translate libinput keycode -> xkbcommon
         const xkb_keycode = event.keycode + 8;
+        // Virtual keyboards are excluded so that e.g. clicking an on-screen keyboard
+        // doesn't count as typing. Input method keys were already counted on the
+        // physical keyboard.
+        if (group.seat.wm_requested.notify_next_keyboard_input and
+            !group.flags.virtual and !keyIsModifier(xkb_state, xkb_keycode))
+        {
+            group.seat.wm_requested.notify_next_keyboard_input = false;
+            group.seat.wm_scheduled.keyboard_input = true;
+            server.wm.dirtyWindowing();
+        }
         const modifiers = group.state.getModifiers();
         if (group.seat.matchXkbBinding(xkb_keycode, modifiers, xkb_state)) |binding| {
             log.debug("matched xkb binding", .{});
@@ -308,11 +325,9 @@ fn handleKey(listener: *wl.Listener(*wlr.Keyboard.event.Key), event: *wlr.Keyboa
             // - Is there a way to test the effect the keycode would have on
             //   the active modifiers of the xkb_state?
             // - Could we add a function to libxkbcommon to make that possible?
-            for (xkb_state.keyGetSyms(xkb_keycode)) |sym| {
-                if (!keysymIsModifier(sym)) {
-                    group.seat.xkb_bindings_seat.ensure_next_key_eaten = false;
-                    break :blk .ensure_eaten;
-                }
+            if (!keyIsModifier(xkb_state, xkb_keycode)) {
+                group.seat.xkb_bindings_seat.ensure_next_key_eaten = false;
+                break :blk .ensure_eaten;
             }
         }
         if (group.getInputMethodGrab() != null) {
@@ -353,6 +368,13 @@ fn handleKey(listener: *wl.Listener(*wlr.Keyboard.event.Key), event: *wlr.Keyboa
     }
 
     group.sendState();
+}
+
+fn keyIsModifier(xkb_state: *xkb.State, xkb_keycode: xkb.Keycode) bool {
+    for (xkb_state.keyGetSyms(xkb_keycode)) |sym| {
+        if (!keysymIsModifier(sym)) return false;
+    }
+    return true;
 }
 
 fn keysymIsModifier(keysym: xkb.Keysym) bool {
@@ -406,7 +428,7 @@ pub fn processModifiers(group: *KeyboardGroup, modifiers: wlr.Keyboard.Modifiers
 fn handleModifiers(listener: *wl.Listener(*wlr.Keyboard), _: *wlr.Keyboard) void {
     const group: *KeyboardGroup = @fieldParentPtr("modifiers", listener);
 
-    if (!group.input_method) {
+    if (!group.flags.input_method) {
         const old: u32 = @bitCast(group.modifiers_old);
         const new: u32 = @bitCast(group.state.getModifiers());
         const watched: u32 = @bitCast(group.seat.xkb_bindings_seat.requested.mods_watched);
@@ -454,7 +476,7 @@ fn matchBuiltinBinding(group: *KeyboardGroup, xkb_keycode: u32) bool {
 /// Returns null if the keyboard is not grabbed by an input method,
 /// or if the group is for a virtual keyboard created by the input method.
 fn getInputMethodGrab(group: *KeyboardGroup) ?*wlr.InputMethodV2.KeyboardGrab {
-    if (group.input_method) {
+    if (group.flags.input_method) {
         return null;
     }
     if (group.seat.relay.input_method) |input_method| {
