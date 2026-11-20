@@ -155,9 +155,11 @@ pub fn load(config: *Config, io: Io, environ: std.process.Environ) void {
     reload(config, io);
 }
 
-/// Re-read the file loaded by load(), e.g. on SIGHUP. Does nothing before the
-/// first load(). The caller must be on the event loop thread, which is the only
-/// thread that reads the config.
+/// Re-read the file loaded by load(), e.g. on SIGHUP. The file is the complete
+/// config: entries it no longer mentions go back to their defaults, and a
+/// missing file restores all defaults. Does nothing before the first load().
+/// The caller must be on the event loop thread, which is the only thread that
+/// reads the config.
 pub fn reload(config: *Config, io: Io) void {
     const path = config_path orelse return;
 
@@ -165,9 +167,11 @@ pub fn reload(config: *Config, io: Io) void {
     const contents = Io.Dir.cwd().readFile(io, path, &buffer) catch |err| switch (err) {
         error.FileNotFound => {
             log.debug("no gesture config at {s}", .{path});
+            config.* = .{};
             return;
         },
         else => {
+            // Keep the last working config when the file cannot be read.
             log.err("failed to read gesture config {s}: {t}", .{ path, err });
             return;
         },
@@ -175,6 +179,7 @@ pub fn reload(config: *Config, io: Io) void {
     if (contents.len == buffer.len) {
         log.warn("gesture config {s} is too large, some lines were ignored", .{path});
     }
+    config.* = .{};
     parse(config, contents);
 }
 
@@ -387,12 +392,17 @@ test "reload re-reads the file that load resolved" {
     try testing.expectEqual(@as(u31, 3), config.border_radius);
     try testing.expectEqual(@as(?Target, .{ .key = .F13 }), config.swipe[0][@backingInt(Direction.up)]);
 
-    // An edited file is picked up by the next reload, and entries it no longer
-    // mentions keep the value the previous reload set.
+    // The file is the complete config: an entry it no longer mentions goes
+    // back to its default.
     try tmp.dir.writeFile(io, .{ .sub_path = "gestures.conf", .data = "border_radius = 7\n" });
     reload(&config, io);
     try testing.expectEqual(@as(u31, 7), config.border_radius);
-    try testing.expectEqual(@as(?Target, .{ .key = .F13 }), config.swipe[0][@backingInt(Direction.up)]);
+    try testing.expectEqual(@as(?Target, .{ .key = .F1 }), config.swipe[0][@backingInt(Direction.up)]);
+
+    // Deleting the file restores all defaults too.
+    try tmp.dir.deleteFile(io, "gestures.conf");
+    reload(&config, io);
+    try testing.expectEqual(@as(u31, 10), config.border_radius);
 }
 
 test "gesture config takes a border radius" {

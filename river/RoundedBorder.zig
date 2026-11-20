@@ -820,8 +820,13 @@ pub fn draw(cache: *Cache, nodes: Nodes, p: Params) void {
     const texture_unchanged = sameTexture(cache, radius, border.width, colorKey(color), @bitCast(edges), p.clip, scale);
     const frame_unchanged = sameFrame(cache, @intCast(content_width), @intCast(content_height));
     if (texture_unchanged and frame_unchanged) {
-        // Re-enable in case the nodes were disabled while fullscreen.
-        show(nodes);
+        // Re-enable in case the nodes were disabled while fullscreen. A corner
+        // with no tile must stay disabled: its node may still hold the buffer
+        // of a rounded corner from before the edges changed.
+        for (nodes.strips) |rect| rect.node.setEnabled(true);
+        for (nodes.corners, 0..) |scene_buffer, i| {
+            scene_buffer.node.setEnabled(cache.tiles[cache.alias[i]] != null);
+        }
         return;
     }
 
@@ -869,6 +874,9 @@ pub fn draw(cache: *Cache, nodes: Nodes, p: Params) void {
                 // Display the device resolution texture at its logical size.
                 scene_buffer.setDestSize(@intCast(geometry.size), @intCast(geometry.size));
             } else {
+                // Drop the buffer of a corner that stopped being rounded: the
+                // node stays disabled, and a stale tile must not linger.
+                scene_buffer.setBuffer(null);
                 scene_buffer.node.setEnabled(false);
             }
             scene_buffer.node.setPosition(corner.x + offset, corner.y + offset);
@@ -912,12 +920,6 @@ pub fn release(cache: *Cache) void {
 pub fn hide(nodes: Nodes) void {
     for (nodes.strips) |rect| rect.node.setEnabled(false);
     for (nodes.corners) |scene_buffer| scene_buffer.node.setEnabled(false);
-}
-
-/// Re-enable the border nodes, which are kept around between renders.
-pub fn show(nodes: Nodes) void {
-    for (nodes.strips) |rect| rect.node.setEnabled(true);
-    for (nodes.corners) |scene_buffer| scene_buffer.node.setEnabled(true);
 }
 
 test "rounded border corner coverage" {
