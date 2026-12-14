@@ -1009,8 +1009,19 @@ pub fn renderFinish(window: *Window) void {
 /// corners need textures, which live in RoundedBorder.zig.
 fn drawBorders(window: *Window) void {
     const requested = &window.rendering_requested;
+    // Content box in window coordinates: the origin is the window's own top
+    // left. `window.box` carries the window's position on its output, and the
+    // content clip box is relative to the top left window corner, so
+    // intersecting the two mixed the frames: a window far enough right or
+    // down got an empty intersection (no border at all) and one closer to the
+    // origin got a border shortened by its own position on the output.
     RoundedBorder.draw(&window.border_rendered, window.border, .{
-        .content = window.box,
+        .content = .{
+            .x = 0,
+            .y = 0,
+            .width = window.box.width,
+            .height = window.box.height,
+        },
         .content_clip = requested.content_clip,
         .clip = requested.clip,
         .border = requested.border,
