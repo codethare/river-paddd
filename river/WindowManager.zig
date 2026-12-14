@@ -139,7 +139,7 @@ fn handleDestroy(_: *river.WindowManagerV1, wm: *WindowManager) void {
     wm.object = null;
     wm.sent.session_locked = false;
     {
-        var it = server.om.outputs.iterator(.forward);
+        var it = server.om.outputs.iterator();
         while (it.next()) |output| output.makeInert();
     }
     {
@@ -150,6 +150,7 @@ fn handleDestroy(_: *river.WindowManagerV1, wm: *WindowManager) void {
         var it = wm.windows.iterator();
         while (it.next()) |window| window.makeInert();
     }
+    server.workspace_manager.makeInert();
     switch (wm.state) {
         .idle => {},
         .inflight_configures => {},
@@ -323,7 +324,7 @@ fn manageStart(wm: *WindowManager) void {
 
     server.om.autoLayout();
     {
-        var it = server.om.outputs.safeIterator(.forward);
+        var it = server.om.outputs.iterator();
         while (it.next()) |output| output.manageStart();
     }
 
@@ -340,6 +341,8 @@ fn manageStart(wm: *WindowManager) void {
         var it = server.input_manager.seats.safeIterator(.forward);
         while (it.next()) |seat| seat.manageStart();
     }
+
+    server.workspace_manager.manageStart();
 
     if (wm.object) |wm_v1| {
         wm_v1.sendManageStart();
@@ -374,6 +377,8 @@ pub fn manageFinish(wm: *WindowManager) void {
             }
         }
     }
+
+    server.workspace_manager.manageFinish();
 
     log.debug("sent {} tracked configure(s)", .{wm.state.inflight_configures});
 

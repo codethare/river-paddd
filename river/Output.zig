@@ -14,6 +14,7 @@ const wayland = @import("wayland");
 const wl = wayland.server.wl;
 const zwlr = wayland.server.zwlr;
 const river = wayland.server.river;
+const SlotMap = @import("slotmap").SlotMap;
 
 const server = &@import("main.zig").server;
 const util = @import("util.zig");
@@ -133,6 +134,16 @@ const RenderingState = struct {
     };
 };
 
+pub const Ref = packed struct {
+    key: SlotMap(*Output).Key,
+
+    pub fn get(ref: Ref) ?*Output {
+        return server.om.outputs.get(ref.key);
+    }
+};
+
+ref: Ref,
+
 /// Set to null when the wlr_output is destroyed.
 wlr_output: ?*wlr.Output,
 scene_output: ?*wlr.SceneOutput,
@@ -161,9 +172,6 @@ lock_render_state: enum {
     lock_surface,
 } = .blanked,
 
-/// Root.outputs
-link: wl.list.Link,
-
 /// State to be sent to the wm in the next manage sequence.
 scheduled: State,
 /// State sent to the wm in the latest manage sequence.
@@ -177,6 +185,7 @@ current: State,
 rendering_current: RenderingState = .init,
 
 destroy: wl.Listener(*wlr.Output) = .init(handleDestroy),
+bind: wl.Listener(*wlr.Output.event.Bind) = .init(handleBind),
 request_state: wl.Listener(*wlr.Output.event.RequestState) = .init(handleRequestState),
 frame: wl.Listener(*wlr.Output) = .init(handleFrame),
 present: wl.Listener(*wlr.Output.event.Present) = .init(handlePresent),
@@ -198,6 +207,9 @@ pub fn create(wlr_output: *wlr.Output) !void {
 
     if (!wlr_output.initRender(server.allocator, server.renderer)) return error.InitRenderFailed;
 
+    const key = try server.om.outputs.put(util.gpa, output);
+    errdefer server.om.outputs.remove(key);
+
     const initial: State = .{
         .state = .disabled_hard,
         .x = 0,
@@ -210,12 +222,12 @@ pub fn create(wlr_output: *wlr.Output) !void {
         .capture_session_count = 0,
     };
     output.* = .{
+        .ref = .{ .key = key },
         .wlr_output = wlr_output,
         .scene_output = null,
         .scheduled = initial,
         .sent = initial,
         .current = initial,
-        .link = undefined,
         .link_sent = undefined,
     };
     wlr_output.data = output;
@@ -233,9 +245,9 @@ pub fn create(wlr_output: *wlr.Output) !void {
     output.scene_output = try server.scene.wlr_scene.createSceneOutput(wlr_output);
     errdefer comptime unreachable;
 
-    server.om.outputs.append(output);
     output.link_sent.init();
 
+    wlr_output.events.bind.add(&output.bind);
     wlr_output.events.request_state.add(&output.request_state);
     wlr_output.events.frame.add(&output.frame);
     wlr_output.events.present.add(&output.present);
@@ -299,6 +311,7 @@ fn handleDestroy(listener: *wl.Listener(*wlr.Output), wlr_output: *wlr.Output) v
     }
 
     output.destroy.link.remove();
+    output.bind.link.remove();
     output.request_state.link.remove();
     output.frame.link.remove();
     output.present.link.remove();
@@ -381,26 +394,18 @@ pub fn manageStart(output: *Output) void {
 
             if (output.scheduled.state == .destroying) {
                 assert(output.wlr_output == null);
-                {
-                    var it = server.wm.windows.iterator();
-                    while (it.next()) |window| {
-                        switch (window.wm_scheduled.fullscreen_requested) {
-                            .fullscreen => |output_hint| {
-                                if (output_hint == output) {
-                                    window.wm_scheduled.fullscreen_requested = .{ .fullscreen = null };
-                                }
-                            },
-                            .no_request, .exit => {},
-                        }
-                        if (window.wm_requested.fullscreen == output) {
-                            window.wm_requested.fullscreen = null;
-                        }
-                    }
-                }
-                output.link.remove();
                 output.link_sent.remove();
-
+                server.om.outputs.remove(output.ref.key);
                 util.gpa.destroy(output);
+            } else {
+                // Invalidate references to hard disabled outputs to simplify
+                // window management logic.
+                if (server.om.outputs.put(util.gpa, output)) |new_key| {
+                    server.om.outputs.remove(output.ref.key);
+                    output.ref.key = new_key;
+                } else |_| {
+                    log.err("out of memory", .{});
+                }
             }
         },
     }
@@ -448,6 +453,11 @@ fn handleRequest(
             };
         },
     }
+}
+
+fn handleBind(listener: *wl.Listener(*wlr.Output.event.Bind), event: *wlr.Output.event.Bind) void {
+    const output: *Output = @fieldParentPtr("bind", listener);
+    server.workspace_manager.handleOutputBind(output, event.resource);
 }
 
 fn handleRequestState(listener: *wl.Listener(*wlr.Output.event.RequestState), event: *wlr.Output.event.RequestState) void {
